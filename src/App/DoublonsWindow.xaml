@@ -1,0 +1,30 @@
+<ui:FluentWindow x:Class="ArchiTheque.App.DoublonsWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:loc="clr-namespace:ArchiTheque.App"
+                 Title="{loc:T Doublons.Titre}" Width="720" Height="640"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica">
+    <!-- Fichiers au contenu identique : pour chaque groupe, on choisit celui à garder, les autres vont à la
+         Corbeille (après confirmation). Les groupes sont construits par le code (DoublonsWindow.xaml.cs). -->
+    <DockPanel>
+        <ui:TitleBar DockPanel.Dock="Top" Title="{loc:T Doublons.Titre}" ShowMinimize="False" />
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="16,8,16,16">
+            <ui:Button Content="{loc:T Bouton.Fermer}" Click="BoutonFermer_Click" />
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Top" Margin="16,0,16,8">
+            <TextBlock x:Name="TexteResume" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{loc:T Doublons.Explication}" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <TextBlock x:Name="TexteErreur" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" Foreground="#E0453A"
+                       Visibility="Collapsed" />
+        </StackPanel>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="ListeGroupes" Margin="16,0,16,0" />
+        </ScrollViewer>
+    </DockPanel>
+</ui:FluentWindow>

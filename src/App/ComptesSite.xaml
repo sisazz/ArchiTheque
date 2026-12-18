@@ -1,0 +1,42 @@
+<UserControl x:Class="ArchiTheque.App.ComptesSite"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:loc="clr-namespace:ArchiTheque.App"
+             TextElement.FontSize="14">
+    <!-- Comptes d'un site (BiblioCAD, BIMobject, sites ajoutés…), dans les Paramètres.
+         Un compte par ligne : bouton rond = compte utilisé, e-mail, mot de passe (œil pour l'afficher), corbeille. -->
+    <StackPanel>
+        <ItemsControl x:Name="ListeComptes">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <!-- Un groupe de boutons ronds par site : choisir un compte BIMobject ne décoche pas BiblioCAD -->
+                        <RadioButton Grid.Column="0" GroupName="{Binding Groupe, Mode=OneTime}" MinWidth="0" Padding="0"
+                                     VerticalAlignment="Center" ToolTip="{loc:T Param.CompteUtilise}"
+                                     IsChecked="{Binding EstActif, Mode=OneTime}" Checked="CompteActif_Checked" />
+                        <ui:TextBox Grid.Column="1" Margin="4,0,0,0" PlaceholderText="{loc:T Param.Email}"
+                                    Text="{Binding Email, UpdateSourceTrigger=PropertyChanged}"
+                                    LostFocus="ChampCompte_LostFocus" />
+                        <ui:PasswordBox Grid.Column="2" Margin="8,0,0,0" PlaceholderText="{loc:T Param.MotDePasse}"
+                                        RevealButtonEnabled="True"
+                                        Loaded="ChampMotDePasse_Loaded" LostFocus="ChampCompte_LostFocus" />
+                        <ui:Button Grid.Column="3" Margin="8,0,0,0" Padding="9" Appearance="Transparent"
+                                   VerticalAlignment="Center" ToolTip="{loc:T Param.SupprimerCompte}"
+                                   Icon="{ui:SymbolIcon Delete24}" Click="BoutonSupprimerCompte_Click" />
+                    </Grid>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ui:Button HorizontalAlignment="Left" Content="{loc:T Param.AjouterCompte}"
+                   Icon="{ui:SymbolIcon Add24}" Click="BoutonAjouterCompte_Click" />
+        <TextBlock x:Name="TexteIdentifiants" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+    </StackPanel>
+</UserControl>

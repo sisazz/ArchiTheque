@@ -1,0 +1,24 @@
+<ui:FluentWindow x:Class="ArchiTheque.App.SaisieWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:loc="clr-namespace:ArchiTheque.App"
+                 Height="230" Width="420" ResizeMode="NoResize" SizeToContent="Height"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica">
+    <!-- Petite fenêtre pour saisir un nom (dossier créé ou renommé, élément renommé). -->
+    <StackPanel>
+        <ui:TitleBar x:Name="BarreTitre" ShowMaximize="False" ShowMinimize="False" />
+        <StackPanel Margin="16,0,16,16">
+            <TextBlock x:Name="Etiquette" Text="{loc:T Saisie.Nom}" Margin="0,0,0,6" TextWrapping="Wrap" />
+            <ui:TextBox x:Name="ChampNom" KeyDown="ChampNom_KeyDown" />
+            <TextBlock x:Name="TexteErreur" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="#E0453A"
+                       Visibility="Collapsed" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                <ui:Button Content="{loc:T Bouton.Annuler}" Click="BoutonAnnuler_Click" />
+                <ui:Button Content="{loc:T Bouton.Ok}" Appearance="Primary" Margin="8,0,0,0" MinWidth="80"
+                           Click="BoutonOk_Click" />
+            </StackPanel>
+        </StackPanel>
+    </StackPanel>
+</ui:FluentWindow>

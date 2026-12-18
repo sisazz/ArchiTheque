@@ -1,0 +1,31 @@
+﻿<Application x:Class="ArchiTheque.App.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:local="clr-namespace:ArchiTheque.App"
+             StartupUri="MainWindow.xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- Styles WPF-UI : thèmes clair / sombre et contrôles au style Windows 11.
+                     Le thème réel est appliqué au démarrage selon les Paramètres. -->
+                <ui:ThemesDictionary Theme="Light" />
+                <ui:ControlsDictionary />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- Convertisseurs utilisés par les fenêtres -->
+            <local:NullVersVisibilite x:Key="NullVersVisibilite" />
+            <local:NullVersVisibilite x:Key="NullVersVisibiliteInverse" Inverse="True" />
+            <local:InverseBool x:Key="InverseBool" />
+            <local:BoolVersVisibilite x:Key="BoolVersVisibilite" />
+            <local:BoolVersVisibilite x:Key="BoolVersVisibiliteInverse" Inverse="True" />
+
+            <!-- Petites étiquettes grises de la fiche ressource (« Type », « Taille »…) -->
+            <Style x:Key="EtiquetteFiche" TargetType="TextBlock">
+                <Setter Property="Margin" Value="0,12,0,2" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

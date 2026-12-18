@@ -1,0 +1,114 @@
+<ui:FluentWindow x:Class="ArchiTheque.App.RechercheOrdinateurWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:loc="clr-namespace:ArchiTheque.App"
+                 Title="{loc:T Scan.Titre}" Width="820" Height="760" MinWidth="640" MinHeight="560"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica">
+    <!-- Recherche de fichiers Revit et AutoCAD sur les disques cochés. Les fichiers choisis sont COPIÉS dans la
+         bibliothèque ; les originaux sont conservés, ou envoyés à la Corbeille si l'utilisateur le demande. -->
+    <DockPanel>
+        <ui:TitleBar DockPanel.Dock="Top" Title="{loc:T Scan.Titre}" ShowMinimize="False" />
+
+        <StackPanel DockPanel.Dock="Top" Margin="16,0,16,8">
+            <TextBlock Text="{loc:T Scan.Explication}" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <DockPanel Margin="0,10,0,0">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                    <ui:Button x:Name="BoutonRechercher" Content="{loc:T Scan.Rechercher}" Appearance="Primary"
+                               Icon="{ui:SymbolIcon Search24}" Click="BoutonRechercher_Click" />
+                    <ui:Button x:Name="BoutonArreter" Content="{loc:T Scan.Arreter}" Icon="{ui:SymbolIcon Stop24}"
+                               Visibility="Collapsed" Click="BoutonArreter_Click" />
+                </StackPanel>
+                <!-- Une case par disque branché (remplie par le code) -->
+                <WrapPanel x:Name="Disques" />
+            </DockPanel>
+            <TextBlock x:Name="TexteEtat" Margin="0,8,0,0" TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+            <StackPanel x:Name="BarreSelection" Margin="0,8,0,0" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal">
+                    <ui:Button Content="{loc:T Partage.ToutCocher}" Icon="{ui:SymbolIcon CheckboxChecked24}" Click="BoutonToutCocher_Click" />
+                    <ui:Button Content="{loc:T Partage.ToutDecocher}" Icon="{ui:SymbolIcon CheckboxUnchecked24}" Margin="8,0,0,0"
+                               Click="BoutonToutDecocher_Click" />
+                </StackPanel>
+                <TextBlock Text="{loc:T Scan.NoteTout}" Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Margin="16,8,16,16">
+            <StackPanel x:Name="ZoneCopie">
+                <!-- Destination de chaque type : proposée d'après la bibliothèque, modifiable -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="{loc:T Scan.VersRevit}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TexteDestinationRevit" Grid.Column="1" Margin="8,0" VerticalAlignment="Center" FontSize="12"
+                               TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <ui:Button Grid.Column="2" Content="{loc:T Rangement.Changer}" Click="BoutonDestinationRevit_Click" />
+                    <TextBlock Grid.Row="1" Text="{loc:T Scan.VersAutoCAD}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TexteDestinationAutoCAD" Grid.Row="1" Grid.Column="1" Margin="8,0" VerticalAlignment="Center" FontSize="12"
+                               TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <ui:Button Grid.Row="1" Grid.Column="2" Margin="0,6,0,0" Content="{loc:T Rangement.Changer}" Click="BoutonDestinationAutoCAD_Click" />
+                </Grid>
+                <RadioButton x:Name="ChoixConserver" Margin="0,8,0,0" GroupName="Originaux" IsChecked="True"
+                             Content="{loc:T Scan.Conserver}" />
+                <RadioButton x:Name="ChoixSupprimer" GroupName="Originaux" Content="{loc:T Scan.Supprimer}" />
+            </StackPanel>
+            <TextBlock x:Name="TexteErreur" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="#E0453A" Visibility="Collapsed" />
+            <DockPanel Margin="0,12,0,0">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <ui:Button x:Name="BoutonCopier" Content="{loc:T Scan.Copier}" Appearance="Primary" IsEnabled="False"
+                               Icon="{ui:SymbolIcon Copy24}" Click="BoutonCopier_Click" />
+                    <ui:Button x:Name="BoutonFermer" Content="{loc:T Bouton.Fermer}" Margin="8,0,0,0" Click="BoutonFermer_Click" />
+                </StackPanel>
+                <TextBlock x:Name="TexteTotal" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </DockPanel>
+        </StackPanel>
+
+        <Border Margin="16,0,16,0" CornerRadius="8" BorderThickness="1" Padding="12,8"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <!-- Liste « virtualisée » : seules les lignes visibles sont dessinées (il peut y en avoir des milliers) -->
+            <ItemsControl x:Name="Lignes" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                <ItemsControl.Template>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <ItemsPresenter />
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </ItemsControl.Template>
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.Resources>
+                    <DataTemplate DataType="{x:Type loc:DossierTrouve}">
+                        <CheckBox Margin="0,4,0,0" IsChecked="{Binding Coche}" FontWeight="SemiBold" ToolTip="{Binding Chemin}">
+                            <TextBlock Text="{Binding Libelle}" TextTrimming="CharacterEllipsis" />
+                        </CheckBox>
+                    </DataTemplate>
+                    <DataTemplate DataType="{x:Type loc:LigneTrouvee}">
+                        <DockPanel Margin="28,0,8,0">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Taille}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Note}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"
+                                       FontStyle="Italic" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <CheckBox IsChecked="{Binding Coche}" ToolTip="{Binding Nom}">
+                                <TextBlock Text="{Binding Nom}" TextTrimming="CharacterEllipsis" />
+                            </CheckBox>
+                        </DockPanel>
+                    </DataTemplate>
+                </ItemsControl.Resources>
+            </ItemsControl>
+        </Border>
+    </DockPanel>
+</ui:FluentWindow>

@@ -1,0 +1,17 @@
+<ui:FluentWindow x:Class="ArchiTheque.App.RapportWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:loc="clr-namespace:ArchiTheque.App"
+                 Title="{loc:T Rapport.FenetreTitre}" Height="600" Width="780"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica">
+    <!-- Affiche le rapport texte produit par l'indexation. -->
+    <DockPanel>
+        <ui:TitleBar DockPanel.Dock="Top" Title="{loc:T Rapport.FenetreTitre}" ShowMaximize="False" ShowMinimize="False" />
+        <ui:Button DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="16" Content="{loc:T Bouton.Fermer}"
+                   Appearance="Primary" Click="BoutonFermer_Click" />
+        <TextBox x:Name="TexteRapport" Margin="16,0,16,0" IsReadOnly="True" FontFamily="Consolas" FontSize="13"
+                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" />
+    </DockPanel>
+</ui:FluentWindow>

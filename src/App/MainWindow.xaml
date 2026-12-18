@@ -1,0 +1,649 @@
+﻿<ui:FluentWindow x:Class="ArchiTheque.App.MainWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:vm="clr-namespace:ArchiTheque.App.ViewModels"
+                 xmlns:loc="clr-namespace:ArchiTheque.App"
+                 x:Name="Fenetre"
+                 Title="ArchiThèque" Height="760" Width="1200" MinHeight="480" MinWidth="820"
+                 WindowStartupLocation="CenterScreen"
+                 Icon="pack://application:,,,/Assets/architheque.ico"
+                 ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica"
+                 AllowDrop="True" PreviewDragEnter="Fenetre_PreviewDragOver" PreviewDragOver="Fenetre_PreviewDragOver"
+                 PreviewDragLeave="Fenetre_PreviewDragLeave" PreviewDrop="Fenetre_PreviewDrop">
+    <!-- Fenêtre principale (jalon J2b) :
+         à gauche l'arbre des sections et des dossiers virtuels, au centre la galerie,
+         à droite la fiche de l'élément choisi. -->
+    <ui:FluentWindow.Resources>
+        <!-- Champs « Source / licence » et « Tags », partagés par la fiche d'un élément et par la fiche
+             de plusieurs éléments. Contexte : la logique de la fenêtre (MainViewModel). -->
+        <DataTemplate x:Key="EditionSourceEtTags">
+            <StackPanel>
+                <TextBlock Text="{loc:T Fiche.Source}" Style="{StaticResource EtiquetteFiche}" />
+                <ui:TextBox PlaceholderText="{Binding SourceAide}"
+                            Text="{Binding SourceEdition, UpdateSourceTrigger=LostFocus}" />
+
+                <TextBlock Text="{loc:T Fiche.Tags}" Style="{StaticResource EtiquetteFiche}" />
+                <ItemsControl ItemsSource="{Binding TagsSelection}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <!-- Une « pastille » par tag, avec une croix pour le retirer -->
+                            <Border CornerRadius="10" Padding="8,2,2,2" Margin="0,0,4,4"
+                                    Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding}" FontSize="12" VerticalAlignment="Center" />
+                                    <Button Content="✕" FontSize="9" Padding="4,0" Margin="4,0,0,0" Cursor="Hand"
+                                            Background="Transparent" BorderThickness="0"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            Command="{Binding DataContext.RetirerTagCommand, ElementName=Fenetre}"
+                                            CommandParameter="{Binding}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <!-- Saisie d'un tag : la liste propose les tags existants, Entrée pour ajouter -->
+                <ComboBox IsEditable="True" IsTextSearchEnabled="True" Margin="0,2,0,0"
+                          ToolTip="{loc:T Fiche.AjouterTag}"
+                          ItemsSource="{Binding TousLesTags}"
+                          Text="{Binding NouveauTag, UpdateSourceTrigger=PropertyChanged}"
+                          KeyDown="SaisieTag_KeyDown" />
+                <TextBlock Text="{loc:T Fiche.AjouterTag}" FontSize="11" Margin="2,2,0,0"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- ============================================================================================
+             Défilement de la fiche, dessiné sur mesure :
+             [ contenu ] 5 px [ barre 6 px ] 5 px [ bord du cadre ]
+             La barre est ainsi centrée dans l'espace entre le contenu et le bord du cadre. Sans flèches
+             aux extrémités : en haut, la barre s'aligne sur le haut de l'image ; en bas, sur le bas du
+             dernier bouton. Sans barre (fiche assez courte), le contenu garde 16 px de marge à droite.
+             ============================================================================================ -->
+        <Style x:Key="ZoneVideBarre" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Border Background="Transparent" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="BarreFine" TargetType="ScrollBar">
+            <Setter Property="Width" Value="6" />
+            <Setter Property="MinWidth" Value="6" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageUpCommand" Style="{StaticResource ZoneVideBarre}" />
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageDownCommand" Style="{StaticResource ZoneVideBarre}" />
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb>
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border x:Name="Poignee" CornerRadius="3"
+                                                    Background="{DynamicResource ControlStrongFillColorDefaultBrush}" />
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Poignee" Property="Background"
+                                                            Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                </Trigger>
+                                                <Trigger Property="IsDragging" Value="True">
+                                                    <Setter TargetName="Poignee" Property="Background"
+                                                            Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DefilementFiche" TargetType="ScrollViewer">
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollViewer">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Grid.Column="0"
+                                                    CanContentScroll="{TemplateBinding CanContentScroll}" />
+                            <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Margin="5,0"
+                                       Style="{StaticResource BarreFine}" Orientation="Vertical"
+                                       Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                       Maximum="{TemplateBinding ScrollableHeight}"
+                                       ViewportSize="{TemplateBinding ViewportHeight}"
+                                       Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="ComputedVerticalScrollBarVisibility" Value="Collapsed">
+                                <Setter TargetName="PART_ScrollContentPresenter" Property="Margin" Value="0,0,16,0" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </ui:FluentWindow.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar x:Name="BarreTitre" Grid.Row="0" Title="ArchiThèque">
+            <ui:TitleBar.Icon>
+                <ui:ImageIcon Source="pack://application:,,,/Assets/architheque-256.png" />
+            </ui:TitleBar.Icon>
+        </ui:TitleBar>
+
+        <!-- Barre du haut : recherche, filtre par type, paramètres -->
+        <Grid Grid.Row="1" Margin="16,4,16,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ui:TextBox Grid.Column="0" PlaceholderText="{loc:T App.Recherche}"
+                        Icon="{ui:SymbolIcon Search24}" ClearButtonEnabled="True"
+                        Text="{Binding TexteRecherche, UpdateSourceTrigger=PropertyChanged}" />
+            <ComboBox Grid.Column="1" Width="200" Margin="8,0,0,0" ToolTip="{loc:T App.FiltreType}"
+                      ItemsSource="{Binding Types}" SelectedItem="{Binding TypeSelectionne}" />
+            <!-- Bouton globe : affiche en dessous la liste des sites de ressources (BiblioCAD, dwgfree…) -->
+            <ui:Button Grid.Column="2" Margin="8,0,0,0" Padding="10" ToolTip="{loc:T App.SitesWeb}"
+                       Icon="{ui:SymbolIcon Globe24}" Click="BoutonSites_Click" />
+            <ui:Button Grid.Column="3" Margin="8,0,0,0" Padding="10" ToolTip="{loc:T App.Parametres}"
+                       Icon="{ui:SymbolIcon Settings24}" Appearance="Transparent"
+                       Click="BoutonParametres_Click" />
+        </Grid>
+
+        <Grid Grid.Row="2" Margin="16,0,16,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="230" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="260" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Colonne de gauche : arbre des sections et des dossiers virtuels.
+                 Clic droit : nouveau dossier, renommer, supprimer. On peut y déposer des vignettes. -->
+            <DockPanel Grid.Column="0" Margin="0,0,12,0">
+                <!-- Bas de colonne : état de l'actualisation, « Indexer un dossier… » et « Actualiser » -->
+                <Grid DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:Button Grid.Column="0" HorizontalAlignment="Stretch"
+                               Content="{loc:T App.Indexer}" Icon="{ui:SymbolIcon FolderOpen24}"
+                               IsEnabled="{Binding IndexationEnCours, Converter={StaticResource InverseBool}}"
+                               Click="BoutonIndexer_Click" />
+                    <ui:Button Grid.Column="1" Margin="6,0,0,0" Padding="9" ToolTip="{loc:T App.Actualiser}"
+                               Icon="{ui:SymbolIcon ArrowSync24}"
+                               IsEnabled="{Binding IndexationEnCours, Converter={StaticResource InverseBool}}"
+                               Click="BoutonActualiser_Click" />
+                </Grid>
+                <TextBlock DockPanel.Dock="Bottom" Text="{Binding TexteEtat}" Margin="4,8,0,0" FontSize="12"
+                           TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TreeView x:Name="Arbre" ItemsSource="{Binding Racines}" AllowDrop="True"
+                          SelectedItemChanged="Arbre_SelectedItemChanged"
+                          DragOver="Arbre_DragOver" DragLeave="Arbre_DragLeave" Drop="Arbre_Drop">
+                    <TreeView.ItemContainerStyle>
+                        <!-- Modèle d'affichage maison : le contenu occupe toute la largeur,
+                             ce qui permet d'aligner les nombres à droite, à tous les niveaux. -->
+                        <Style TargetType="TreeViewItem">
+                            <Setter Property="IsExpanded" Value="{Binding EstDeplie, Mode=TwoWay}" />
+                            <Setter Property="IsSelected" Value="{Binding EstSelectionne, Mode=TwoWay}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="TreeViewItem">
+                                        <StackPanel>
+                                            <Border x:Name="Entete" CornerRadius="4" MinHeight="34" Margin="0,1"
+                                                    Background="Transparent">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="3" />
+                                                        <ColumnDefinition Width="22" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <!-- Barre de couleur à gauche de l'élément sélectionné -->
+                                                    <Border x:Name="Barre" Grid.Column="0" CornerRadius="2" Margin="0,8"
+                                                            Background="{DynamicResource AccentFillColorDefaultBrush}"
+                                                            Visibility="Collapsed" />
+                                                    <!-- Flèche pour déplier / replier -->
+                                                    <ToggleButton x:Name="Fleche" Grid.Column="1" Focusable="False" ClickMode="Press"
+                                                                  IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}">
+                                                        <ToggleButton.Template>
+                                                            <ControlTemplate TargetType="ToggleButton">
+                                                                <Border Background="Transparent">
+                                                                    <ui:SymbolIcon x:Name="Icone" Symbol="ChevronRight12" FontSize="11"
+                                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsChecked" Value="True">
+                                                                        <Setter TargetName="Icone" Property="Symbol" Value="ChevronDown12" />
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </ToggleButton.Template>
+                                                    </ToggleButton>
+                                                    <ContentPresenter Grid.Column="2" ContentSource="Header" Margin="0,0,8,0"
+                                                                      VerticalAlignment="Center" />
+                                                </Grid>
+                                            </Border>
+                                            <!-- Sous-dossiers, décalés vers la droite -->
+                                            <ItemsPresenter x:Name="Enfants" Margin="16,0,0,0" Visibility="Collapsed" />
+                                        </StackPanel>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsExpanded" Value="True">
+                                                <Setter TargetName="Enfants" Property="Visibility" Value="Visible" />
+                                            </Trigger>
+                                            <Trigger Property="HasItems" Value="False">
+                                                <Setter TargetName="Fleche" Property="Visibility" Value="Hidden" />
+                                            </Trigger>
+                                            <Trigger SourceName="Entete" Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Entete" Property="Background"
+                                                        Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Entete" Property="Background"
+                                                        Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                                <Setter TargetName="Barre" Property="Visibility" Value="Visible" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <!-- Espace sous « À classer » (dernière des vues du haut) pour la séparer des sections Revit, AutoCAD…
+                                     Il est placé autour de la ligne (et non dedans) : le texte reste centré dans sa case. -->
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Type}" Value="Section" />
+                                        <Condition Binding="{Binding Section}" Value="AClasser" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Margin" Value="0,0,0,16" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TreeView.ItemContainerStyle>
+                    <TreeView.ItemTemplate>
+                        <HierarchicalDataTemplate DataType="{x:Type vm:NoeudViewModel}" ItemsSource="{Binding Enfants}">
+                            <Border x:Name="Cadre" Padding="4,2" CornerRadius="4" Background="Transparent">
+                                <Border.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="{loc:T Menu.NouveauDossier}" Click="MenuNouveauDossier_Click"
+                                                  Visibility="{Binding PeutCreerDossier, Converter={StaticResource BoolVersVisibilite}}" />
+                                        <!-- « Afficher / Masquer les sous-dossiers » : seulement s'il y a des sous-dossiers -->
+                                        <MenuItem Header="{Binding TexteSousDossiers}" Click="MenuSousDossiers_Click"
+                                                  Visibility="{Binding ASousDossiers, Converter={StaticResource BoolVersVisibilite}}" />
+                                        <MenuItem Header="{loc:T Menu.Renommer}" Click="MenuRenommer_Click"
+                                                  Visibility="{Binding EstDossier, Converter={StaticResource BoolVersVisibilite}}" />
+                                        <MenuItem Header="{loc:T Menu.Supprimer}" Click="MenuSupprimer_Click"
+                                                  Visibility="{Binding EstDossier, Converter={StaticResource BoolVersVisibilite}}" />
+                                    </ContextMenu>
+                                </Border.ContextMenu>
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Nombre}" Margin="12,0,0,0"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <ui:SymbolIcon x:Name="Icone" Symbol="Folder24" Margin="0,0,6,0" FontSize="16"
+                                                   Visibility="{Binding EstDossier, Converter={StaticResource BoolVersVisibilite}}" />
+                                    <TextBlock x:Name="Libelle" Text="{Binding Nom}" TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+                            </Border>
+                            <HierarchicalDataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding EstDossier}" Value="False">
+                                    <Setter TargetName="Libelle" Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                                <!-- Mise en évidence pendant qu'on survole le nœud avec des vignettes -->
+                                <DataTrigger Binding="{Binding EstCibleDepot}" Value="True">
+                                    <Setter TargetName="Cadre" Property="Background"
+                                            Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                    <Setter TargetName="Libelle" Property="Foreground"
+                                            Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                                </DataTrigger>
+                            </HierarchicalDataTemplate.Triggers>
+                        </HierarchicalDataTemplate>
+                    </TreeView.ItemTemplate>
+                </TreeView>
+            </DockPanel>
+
+            <!-- Colonne centrale : galerie (sélection multiple avec Ctrl / Maj, glisser vers l'arbre) -->
+            <Border Grid.Column="1" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <ListBox x:Name="Galerie" Grid.Row="0" Background="Transparent" BorderThickness="0" Padding="8"
+                             SelectionMode="Extended"
+                             ItemsSource="{Binding ElementsAffiches}" SelectedItem="{Binding ElementSelectionne}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             MouseDoubleClick="Galerie_MouseDoubleClick"
+                             PreviewMouseLeftButtonDown="Galerie_PreviewMouseLeftButtonDown"
+                             PreviewMouseLeftButtonUp="Galerie_PreviewMouseLeftButtonUp"
+                             PreviewMouseMove="Galerie_PreviewMouseMove"
+                             SelectionChanged="Galerie_SelectionChanged">
+                        <!-- Clic droit sur une vignette : renommer l'élément (dans ArchiThèque seulement) -->
+                        <ListBox.ContextMenu>
+                            <ContextMenu Opened="MenuGalerie_Opened">
+                                <MenuItem x:Name="MenuRenommerElement" Header="{loc:T Menu.Renommer}"
+                                          Click="MenuRenommerElement_Click" />
+                            </ContextMenu>
+                        </ListBox.ContextMenu>
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:ElementViewModel}">
+                                <StackPanel Width="{Binding DataContext.TailleVignettes, ElementName=Fenetre}"
+                                            ToolTip="{Binding CheminRelatif}">
+                                    <Grid Height="{Binding DataContext.TailleVignettes, ElementName=Fenetre}">
+                                        <!-- Icône générique, visible tant qu'il n'y a pas de vignette -->
+                                        <Border CornerRadius="6"
+                                                Background="{DynamicResource ControlFillColorSecondaryBrush}">
+                                            <TextBlock Text="{Binding Extension}" FontSize="16" FontWeight="Bold"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                        </Border>
+                                        <Border CornerRadius="6" Background="White"
+                                                Visibility="{Binding Vignette, Converter={StaticResource NullVersVisibilite}}">
+                                            <Image Source="{Binding Vignette}" Stretch="Uniform" Margin="4"
+                                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                                        </Border>
+                                        <!-- Étoile des favoris (en haut à droite) -->
+                                        <ui:SymbolIcon Symbol="Star24" Filled="True" FontSize="18" Foreground="#F2B01E"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0"
+                                                       Visibility="{Binding Favori, Converter={StaticResource BoolVersVisibilite}}" />
+                                        <!-- Badge « PBR » pour les matériaux (en bas à gauche) -->
+                                        <Border CornerRadius="4" Background="#CC2B5797" Padding="5,1"
+                                                HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4"
+                                                Visibility="{Binding EstPbr, Converter={StaticResource BoolVersVisibilite}}">
+                                            <TextBlock Text="PBR" FontSize="10" FontWeight="Bold" Foreground="White" />
+                                        </Border>
+                                        <!-- Avertissement : famille trop récente pour votre Revit -->
+                                        <Border CornerRadius="9" Width="18" Height="18" Background="#E8890C"
+                                                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4"
+                                                ToolTip="{Binding AlerteVersion}"
+                                                Visibility="{Binding VersionTropRecente, Converter={StaticResource BoolVersVisibilite}}">
+                                            <TextBlock Text="!" FontWeight="Bold" Foreground="White"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </Grid>
+                                    <TextBlock Text="{Binding Nom}" Margin="0,6,0,0" TextAlignment="Center"
+                                               TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="34"
+                                               FontSize="12" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="Margin" Value="4" />
+                                <Setter Property="Padding" Value="6" />
+                                <Setter Property="VerticalContentAlignment" Value="Top" />
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                <!-- Modèle maison : la sélection n'est plus bleue, mais la couleur du fond,
+                                     un peu assombrie en thème clair, éclaircie en thème sombre (couleurs définies dans ServiceTheme). -->
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Fond" CornerRadius="6" Background="Transparent"
+                                                    Padding="{TemplateBinding Padding}">
+                                                <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Fond" Property="Background" Value="{DynamicResource FondSurvolVignette}" />
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Fond" Property="Background" Value="{DynamicResource FondSelectionVignette}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                    </ListBox>
+
+                    <!-- Message d'accueil quand la base est vide -->
+                    <StackPanel Grid.Row="0" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                Visibility="{Binding BaseVide, Converter={StaticResource BoolVersVisibilite}}">
+                        <TextBlock Text="{loc:T App.BaseVide1}" FontSize="18" HorizontalAlignment="Center" />
+                        <TextBlock Text="{loc:T App.BaseVide2}" Margin="0,8,0,0" HorizontalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+
+                    <DockPanel Grid.Row="1" Margin="12,6">
+                        <TextBlock DockPanel.Dock="Right" Text="{loc:T App.AstuceGlisser}" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                        <TextBlock Text="{Binding TexteCompte}"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </DockPanel>
+                </Grid>
+            </Border>
+
+            <!-- Colonne de droite : fiche de l'élément sélectionné -->
+            <Border Grid.Column="2" Margin="12,0,0,0" Padding="16,16,0,16" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <Grid>
+                    <!-- Rien de sélectionné -->
+                    <TextBlock Text="{loc:T Fiche.Aucune}" TextWrapping="Wrap" Margin="0,0,16,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Visibility="{Binding ElementSelectionne, Converter={StaticResource NullVersVisibiliteInverse}}" />
+
+                    <!-- Plusieurs éléments sélectionnés : modifications groupées (décision J3-2) -->
+                    <ScrollViewer Style="{StaticResource DefilementFiche}"
+                                  Visibility="{Binding SelectionMultiple, Converter={StaticResource BoolVersVisibilite}}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding TexteSelection}" FontSize="16" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding TexteModifTous}" Margin="0,6,0,0" TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <ui:Button Margin="0,12,0,0" HorizontalAlignment="Stretch" Content="{Binding TexteBoutonFavori}"
+                                       Icon="{ui:SymbolIcon Star24}" Command="{Binding BasculerFavoriCommand}" />
+                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource EditionSourceEtTags}" />
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Un seul élément : fiche complète -->
+                    <ScrollViewer Style="{StaticResource DefilementFiche}" DataContext="{Binding ElementSelectionne}"
+                                  Visibility="{Binding DataContext.SelectionUnique, ElementName=Fenetre, Converter={StaticResource BoolVersVisibilite}}">
+                        <StackPanel>
+                            <Grid Height="200">
+                                <Border CornerRadius="6" Background="{DynamicResource ControlFillColorSecondaryBrush}">
+                                    <TextBlock Text="{Binding Extension}" FontSize="24" FontWeight="Bold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                </Border>
+                                <Border CornerRadius="6" Background="White"
+                                        Visibility="{Binding Vignette, Converter={StaticResource NullVersVisibilite}}">
+                                    <Image Source="{Binding Vignette}" Stretch="Uniform" Margin="6"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                </Border>
+                            </Grid>
+                            <!-- Nom affiché (double-clic pour le changer) : seul ArchiThèque le retient,
+                                 le fichier garde son nom. « Rétablir le nom du fichier » est dans Paramètres. -->
+                            <TextBlock Margin="0,12,0,0" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       Background="Transparent" Text="{Binding Nom}" ToolTip="{loc:T Fiche.NomAide}"
+                                       MouseLeftButtonDown="NomFiche_MouseLeftButtonDown" />
+
+                            <!-- Charger dans Revit (familles .rfa uniquement, via l'add-in ArchiThèque) -->
+                            <StackPanel Visibility="{Binding EstFamilleRevit, Converter={StaticResource BoolVersVisibilite}}">
+                                <ui:Button Margin="0,10,0,0" HorizontalAlignment="Stretch" Appearance="Primary"
+                                           Content="{loc:T Fiche.ChargerRevit}" Icon="{ui:SymbolIcon ArrowDownload24}"
+                                           Command="{Binding DataContext.ChargerDansRevitCommand, ElementName=Fenetre}"
+                                           CommandParameter="{Binding}" />
+                                <TextBlock Text="{Binding DataContext.MessageRevit, ElementName=Fenetre}" Margin="0,6,0,0"
+                                           FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+
+                            <!-- Insérer dans AutoCAD (dessins .dwg uniquement, pilotage direct d'AutoCAD) -->
+                            <StackPanel Visibility="{Binding EstDwg, Converter={StaticResource BoolVersVisibilite}}">
+                                <ui:Button Margin="0,10,0,0" HorizontalAlignment="Stretch" Appearance="Primary"
+                                           Content="{loc:T Fiche.InsererAutoCAD}" Icon="{ui:SymbolIcon ArrowDownload24}"
+                                           Command="{Binding DataContext.InsererDansAutoCADCommand, ElementName=Fenetre}"
+                                           CommandParameter="{Binding}" />
+                                <!-- Ouvrir le .dwg dans un nouvel onglet d'AutoCAD (AutoCAD est lancé s'il est fermé) -->
+                                <ui:Button Margin="0,8,0,0" HorizontalAlignment="Stretch"
+                                           Content="{loc:T Fiche.OuvrirAutoCAD}" Icon="{ui:SymbolIcon DocumentArrowRight24}"
+                                           Command="{Binding DataContext.OuvrirDansAutoCADCommand, ElementName=Fenetre}"
+                                           CommandParameter="{Binding}" />
+                            </StackPanel>
+
+                            <!-- Placer dans Illustrator (images et fichiers Illustrator, pilotage direct) -->
+                            <StackPanel Visibility="{Binding EstPlacableIllustrator, Converter={StaticResource BoolVersVisibilite}}">
+                                <ui:Button Margin="0,10,0,0" HorizontalAlignment="Stretch" Appearance="Primary"
+                                           Content="{loc:T Fiche.PlacerIllustrator}" Icon="{ui:SymbolIcon ArrowDownload24}"
+                                           Command="{Binding DataContext.PlacerDansIllustratorCommand, ElementName=Fenetre}"
+                                           CommandParameter="{Binding}" />
+                                <TextBlock Text="{Binding DataContext.MessageIllustrator, ElementName=Fenetre}" Margin="0,6,0,0"
+                                           FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+
+                            <ui:Button Margin="0,8,0,0" HorizontalAlignment="Stretch"
+                                       Content="{Binding DataContext.TexteBoutonFavori, ElementName=Fenetre}"
+                                       Icon="{ui:SymbolIcon Star24}"
+                                       Command="{Binding DataContext.BasculerFavoriCommand, ElementName=Fenetre}" />
+
+                            <ui:Button Margin="0,8,0,0" HorizontalAlignment="Stretch"
+                                       Content="{loc:T Fiche.OuvrirEmplacement}" Icon="{ui:SymbolIcon Open24}"
+                                       Command="{Binding DataContext.OuvrirEmplacementCommand, ElementName=Fenetre}"
+                                       CommandParameter="{Binding}" />
+
+                            <!-- Retirer de la section affichée (Revit, AutoCAD…) : reste dans les autres sections,
+                                 fichier non touché. Caché dans Favoris / Nouveautés. -->
+                            <ui:Button Margin="0,8,0,0" HorizontalAlignment="Stretch"
+                                       Content="{Binding DataContext.TexteRetirerSection, ElementName=Fenetre}"
+                                       Icon="{ui:SymbolIcon SubtractCircle24}"
+                                       Visibility="{Binding DataContext.PeutRetirerSection, ElementName=Fenetre, Converter={StaticResource BoolVersVisibilite}}"
+                                       ToolTip="{loc:T Fiche.RetirerSectionAide}"
+                                       Command="{Binding DataContext.RetirerDeSectionCommand, ElementName=Fenetre}"
+                                       CommandParameter="{Binding}" />
+
+                            <!-- Supprimer (bordeaux doux, couleurs selon le thème : ServiceTheme) : après confirmation, le fichier va dans la Corbeille de Windows -->
+                            <ui:Button Margin="0,8,0,0" HorizontalAlignment="Stretch"
+                                       Background="{DynamicResource FondBoutonSupprimer}" Foreground="{DynamicResource TexteBoutonSupprimer}"
+                                       MouseOverBackground="{DynamicResource FondBoutonSupprimerSurvol}" PressedBackground="{DynamicResource FondBoutonSupprimerAppui}"
+                                       PressedForeground="{DynamicResource TexteBoutonSupprimer}" MouseOverBorderBrush="Transparent" BorderBrush="Transparent"
+                                       Content="{loc:T Fiche.Supprimer}" Icon="{ui:SymbolIcon Delete24}"
+                                       Click="BoutonSupprimerElement_Click" />
+
+                            <!-- Paramètres de l'élément : section dépliable, repliée au démarrage -->
+                            <Expander Margin="0,12,0,0" Header="{loc:T Fiche.Parametres}"
+                                      IsExpanded="{Binding DataContext.ParametresDeplies, ElementName=Fenetre, Mode=TwoWay}">
+                                <StackPanel Margin="0,-8,0,0">
+                                    <!-- Nom du fichier sur le disque (lien « Rétablir » si l'élément a été renommé) -->
+                                    <TextBlock Text="{loc:T Fiche.Fichier}" Style="{StaticResource EtiquetteFiche}" />
+                                    <TextBlock Text="{Binding NomOrigine}" TextWrapping="Wrap" />
+                                    <TextBlock FontSize="12" Margin="0,2,0,0"
+                                               Visibility="{Binding EstRenomme, Converter={StaticResource BoolVersVisibilite}}">
+                                        <Hyperlink Command="{Binding DataContext.RetablirNomCommand, ElementName=Fenetre}"
+                                                   CommandParameter="{Binding}">
+                                            <Run Text="{loc:T Menu.RetablirNom}" />
+                                        </Hyperlink>
+                                    </TextBlock>
+
+                                    <!-- Description (enregistrée quand on quitte le champ) -->
+                                    <TextBlock Text="{loc:T Fiche.Description}" Style="{StaticResource EtiquetteFiche}" />
+                                    <ui:TextBox PlaceholderText="{loc:T Fiche.DescriptionAide}" TextWrapping="Wrap"
+                                                AcceptsReturn="True" MinHeight="60" MaxHeight="140"
+                                                VerticalScrollBarVisibility="Auto"
+                                                Text="{Binding DataContext.DescriptionEdition, ElementName=Fenetre, UpdateSourceTrigger=LostFocus}" />
+
+                                    <!-- Informations sur le fichier -->
+                                    <TextBlock Text="{loc:T Fiche.Type}" Style="{StaticResource EtiquetteFiche}" />
+                                    <TextBlock Text="{Binding Extension}" />
+                                    <TextBlock Text="{loc:T Fiche.Taille}" Style="{StaticResource EtiquetteFiche}" />
+                                    <TextBlock Text="{Binding TailleTexte}" />
+
+                                    <!-- Version Revit d'origine (familles et projets Revit uniquement) -->
+                                    <StackPanel Visibility="{Binding EstRevit, Converter={StaticResource BoolVersVisibilite}}">
+                                        <TextBlock Text="{loc:T Fiche.Version}" Style="{StaticResource EtiquetteFiche}" />
+                                        <TextBlock Text="{Binding VersionTexte}" />
+                                        <TextBlock Text="{Binding AlerteVersion}" Foreground="#E8890C" TextWrapping="Wrap" FontSize="12"
+                                                   Margin="0,2,0,0"
+                                                   Visibility="{Binding VersionTropRecente, Converter={StaticResource BoolVersVisibilite}}" />
+                                    </StackPanel>
+
+                                    <!-- Maps du matériau PBR -->
+                                    <StackPanel Visibility="{Binding EstPbr, Converter={StaticResource BoolVersVisibilite}}">
+                                        <TextBlock Text="{Binding TitreMaps}" Style="{StaticResource EtiquetteFiche}" />
+                                        <ItemsControl ItemsSource="{Binding Maps}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <DockPanel Margin="0,1">
+                                                        <TextBlock Text="{Binding Role}" Width="80" FontSize="12"
+                                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                        <TextBlock Text="{Binding Fichier}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding Fichier}" />
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+
+                                    <TextBlock Text="{loc:T Fiche.Sections}" Style="{StaticResource EtiquetteFiche}" />
+                                    <TextBlock Text="{Binding ClassementTexte}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Cadre de dépôt : apparaît autour de la fenêtre quand un fichier venu de l'Explorateur la survole.
+             Il couvre toutes les lignes / colonnes et laisse passer la souris (aucun effet sur le dépôt lui-même). -->
+        <!-- Effet pendant qu'on glisse un fichier venu de l'extérieur (Explorateur, Bureau…) : voile sur toute la
+             fenêtre, cadre en pointillés et message. Transparent aux clics et au dépôt (IsHitTestVisible). -->
+        <Grid x:Name="VoileDepot" Grid.RowSpan="99" Grid.ColumnSpan="99" Panel.ZIndex="1000"
+              IsHitTestVisible="False" Visibility="Collapsed" Opacity="0">
+            <Rectangle Fill="{DynamicResource ApplicationBackgroundBrush}" Opacity="0.8" />
+            <Rectangle Margin="12" RadiusX="12" RadiusY="12" StrokeThickness="3" StrokeDashArray="4 3"
+                       Stroke="{DynamicResource AccentFillColorDefaultBrush}" />
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="DocumentAdd48" FontSize="64" HorizontalAlignment="Center"
+                               Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
+                <TextBlock Text="{loc:T Depot.Message}" FontSize="22" FontWeight="SemiBold" Margin="0,14,0,0"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="{loc:T Depot.Detail}" FontSize="13" Margin="0,6,0,0" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</ui:FluentWindow>
