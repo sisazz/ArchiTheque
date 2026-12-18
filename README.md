@@ -3,7 +3,7 @@
 Logiciel de gestion de ressources d'architecture (familles Revit, blocs AutoCAD, images pour
 Illustrator, logos).
 
-> **Version 1.0** — indexation et actualisation automatique,
+> **Version 1.0.1** — indexation et actualisation automatique,
 > galerie de vignettes, recherche et filtres, dossiers virtuels, fiche modifiable (tags, description,
 > source / licence, favoris), version Revit d'origine, matériaux PBR, glisser-déposer et boutons
 > « Charger dans Revit », « Insérer dans AutoCAD », « Placer dans Illustrator ». Français et anglais.
@@ -15,7 +15,7 @@ Illustrator, logos).
 **Il faut** : Windows 10 ou 11 (64 bits), rien d'autre. Les boutons Revit, AutoCAD et Illustrator demandent
 bien sûr que ces logiciels soient installés ; « Charger dans Revit » demande **Revit 2026 ou plus récent**.
 
-1. Sur la page du projet, ouvrez **Releases** (à droite) et téléchargez `ArchiTheque-1.0.0-win-x64.zip`.
+1. Sur la page du projet, ouvrez **Releases** (à droite) et téléchargez `ArchiTheque-1.0.1-win-x64.zip`.
 2. **Extrayez tout le .zip** : clic droit → « Extraire tout ».
 3. Double-cliquez sur **`Installer ArchiThèque.cmd`**. Aucun droit administrateur n'est nécessaire. Si Revit est
    trouvé, l'installation propose d'ajouter le bouton « Charger dans Revit » : répondez `O` ou `N`.

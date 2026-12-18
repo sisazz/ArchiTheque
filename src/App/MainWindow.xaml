@@ -348,7 +348,9 @@
                     <ListBox x:Name="Galerie" Grid.Row="0" Background="Transparent" BorderThickness="0" Padding="8"
                              SelectionMode="Extended"
                              ItemsSource="{Binding ElementsAffiches}" SelectedItem="{Binding ElementSelectionne}"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                             VirtualizingPanel.ScrollUnit="Pixel"
                              MouseDoubleClick="Galerie_MouseDoubleClick"
                              PreviewMouseLeftButtonDown="Galerie_PreviewMouseLeftButtonDown"
                              PreviewMouseLeftButtonUp="Galerie_PreviewMouseLeftButtonUp"
@@ -361,9 +363,11 @@
                                           Click="MenuRenommerElement_Click" />
                             </ContextMenu>
                         </ListBox.ContextMenu>
+                        <!-- Seules les vignettes visibles sont dessinées : toutes les cases ont donc la même taille -->
                         <ListBox.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <WrapPanel />
+                                <ui:VirtualizingWrapPanel Orientation="Vertical" SpacingMode="None"
+                                    ItemSize="{Binding DataContext.TailleCase, RelativeSource={RelativeSource AncestorType=ListBox}}" />
                             </ItemsPanelTemplate>
                         </ListBox.ItemsPanel>
                         <ListBox.ItemTemplate>

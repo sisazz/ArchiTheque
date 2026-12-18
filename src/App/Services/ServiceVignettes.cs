@@ -24,7 +24,9 @@ public sealed class ServiceVignettes : IDisposable
     private static readonly HashSet<string> ImagesDecodables = new(StringComparer.OrdinalIgnoreCase)
         { ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".gif" };
 
-    private readonly BlockingCollection<(RessourceResume Ressource, Action<ImageSource?> Rappel)> _file = new();
+    // Dernières demandées, premières servies : en défilant vite, les vignettes à l'écran passent avant celles déjà dépassées.
+    private readonly BlockingCollection<(RessourceResume Ressource, Action<ImageSource?> Rappel)> _file =
+        new(new ConcurrentStack<(RessourceResume Ressource, Action<ImageSource?> Rappel)>());
     private readonly Thread _travailleur;
 
     public static string DossierCache => Path.Combine(InfosApplication.DossierDonnees, "vignettes");

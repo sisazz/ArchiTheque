@@ -39,6 +39,21 @@ public sealed class DossiersTests : IDisposable
         Assert.Null(Ressource("Chaise").Dossiers[Section.Revit]); // pas touchée
     }
 
+    /// <summary>Pendant une indexation (écriture en cours), la fenêtre doit pouvoir lire la base sans attendre.</summary>
+    [Fact]
+    public void La_base_se_lit_pendant_une_ecriture()
+    {
+        _base.EnTransaction(() =>
+        {
+            _base.CreerDossier(Section.Revit, null, "En cours");
+            var duree = System.Diagnostics.Stopwatch.StartNew();
+            using var lecture = new BaseDeDonnees(_base.Chemin);
+            Assert.Equal(3, lecture.ListerRessources().Count);
+            Assert.Empty(lecture.ListerDossiers()); // pas encore validé : invisible pour les autres
+            Assert.True(duree.Elapsed < TimeSpan.FromSeconds(5));
+        });
+    }
+
     [Fact]
     public void Un_nom_vide_ou_deja_pris_est_refuse()
     {

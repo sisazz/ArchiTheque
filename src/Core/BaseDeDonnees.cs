@@ -184,7 +184,9 @@ public sealed class BaseDeDonnees : IDisposable
         }
         if (versionActuelle is >= 1 and <= 3)
             Executer("ALTER TABLE ressource ADD COLUMN nom_personnalise TEXT;");
-        Executer($"PRAGMA user_version = {VersionSchema};");
+        // Écrit seulement si nécessaire : sinon, chaque ouverture attendrait la fin d'une indexation en cours.
+        if (versionActuelle != VersionSchema)
+            Executer($"PRAGMA user_version = {VersionSchema};");
     }
 
     /// <summary>Exécute un ensemble d'opérations d'un seul bloc : tout est enregistré, ou rien.</summary>

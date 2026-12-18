@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
@@ -113,6 +114,12 @@ public sealed class RapportIndexation
 /// </summary>
 public sealed class Indexeur
 {
+    /// <summary>Fichiers lus en même temps : l'antivirus contrôle chacun d'eux, les attentes se recouvrent ainsi.</summary>
+    private const int LecturesSimultanees = 4;
+
+    /// <summary>Une seule indexation à la fois : sinon l'une marquerait « introuvables » les ajouts de l'autre.</summary>
+    private static readonly object Verrou = new();
+
     private readonly BaseDeDonnees _base;
     private readonly RegleClassement _regles;
 
@@ -125,6 +132,12 @@ public sealed class Indexeur
     /// <summary>Indexe tout le contenu de <paramref name="dossier"/> (sous-dossiers compris).</summary>
     public RapportIndexation Indexer(string dossier)
     {
+        lock (Verrou)
+            return IndexerDossier(dossier);
+    }
+
+    private RapportIndexation IndexerDossier(string dossier)
+    {
         var chrono = Stopwatch.StartNew();
         var racine = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dossier));
         if (!Directory.Exists(racine))
@@ -132,8 +145,6 @@ public sealed class Indexeur
 
         var rapport = new RapportIndexation { Racine = racine };
         var maintenant = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
-        var connues = _base.ChargerRessources(racine);
-
         // Fichiers cachés et fichiers système (Thumbs.db, desktop.ini…) sautés ; dossiers inaccessibles ignorés.
         var options = new EnumerationOptions
         {
@@ -142,9 +153,16 @@ public sealed class Indexeur
             AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
         };
 
+        // La lecture des fichiers (longue) se fait AVANT de réserver la base : pendant ce temps, l'utilisateur
+        // peut continuer à ranger et à modifier ses éléments. L'écriture qui suit est très courte.
+        var chemins = Directory.EnumerateFiles(racine, "*", options).ToList();
+        var contenus = LireContenus(chemins, _base.ChargerRessources(racine));
+
         _base.EnTransaction(() =>
         {
-            foreach (var chemin in Directory.EnumerateFiles(racine, "*", options))
+            // Relu ici : l'utilisateur a pu modifier ou supprimer des éléments pendant la lecture.
+            var connues = _base.ChargerRessources(racine);
+            foreach (var chemin in chemins)
             {
                 rapport.FichiersAnalyses++;
                 var relatif = Path.GetRelativePath(racine, chemin);
@@ -159,6 +177,7 @@ public sealed class Indexeur
                 try
                 {
                     var info = new FileInfo(chemin);
+                    if (!info.Exists) continue; // supprimé ou déplacé pendant la lecture
                     var dateTicks = info.LastWriteTimeUtc.Ticks;
 
                     if (connues.TryGetValue(chemin, out var connue))
@@ -186,19 +205,21 @@ public sealed class Indexeur
                         }
                         else
                         {
-                            _base.MettreAJour(connue.Id, info.Length, dateTicks, Empreinte.Calculer(chemin), maintenant);
+                            var contenu = ContenuDe(info, contenus);
+                            _base.MettreAJour(connue.Id, info.Length, dateTicks, contenu.Empreinte, maintenant);
                             rapport.MisAJour++;
                             if (InfosRevit.EstPrisEnCharge(chemin))
-                                _base.DefinirVersionRevit(connue.Id, InfosRevit.LireVersion(chemin));
+                                _base.DefinirVersionRevit(connue.Id, contenu.Version);
                         }
                     }
                     else
                     {
+                        var contenu = ContenuDe(info, contenus);
                         var id = _base.Inserer(racine, chemin, relatif, info.Length, dateTicks,
-                            Empreinte.Calculer(chemin), _regles.Sections(relatif), maintenant);
+                            contenu.Empreinte, _regles.Sections(relatif), maintenant);
                         rapport.Nouveaux++;
                         if (InfosRevit.EstPrisEnCharge(chemin))
-                            _base.DefinirVersionRevit(id, InfosRevit.LireVersion(chemin));
+                            _base.DefinirVersionRevit(id, contenu.Version);
                     }
                 }
                 catch (Exception erreur) when (erreur is IOException or UnauthorizedAccessException)
@@ -220,6 +241,42 @@ public sealed class Indexeur
         rapport.Duree = chrono.Elapsed;
         return rapport;
     }
+
+    /// <summary>Ce qu'il faut lire DANS un fichier, avec la taille et la date qu'il avait à ce moment-là.</summary>
+    private sealed record Contenu(long Taille, long DateTicks, string Empreinte, VersionRevit? Version);
+
+    private static Contenu LireContenu(FileInfo info) =>
+        new(info.Length, info.LastWriteTimeUtc.Ticks, Empreinte.Calculer(info.FullName), InfosRevit.LireVersion(info.FullName));
+
+    /// <summary>Lit, plusieurs à la fois, les fichiers nouveaux ou modifiés. Les illisibles sont simplement absents du résultat.</summary>
+    private ConcurrentDictionary<string, Contenu> LireContenus(IReadOnlyList<string> chemins, Dictionary<string, RessourceConnue> connues)
+    {
+        var resultat = new ConcurrentDictionary<string, Contenu>(StringComparer.OrdinalIgnoreCase);
+        // Distribués un par un : un très gros fichier ne retarde pas ceux qui le suivent.
+        var distribution = Partitioner.Create(chemins, EnumerablePartitionerOptions.NoBuffering);
+        Parallel.ForEach(distribution, new ParallelOptions { MaxDegreeOfParallelism = LecturesSimultanees }, chemin =>
+        {
+            if (_regles.Exclusion(chemin) is not null) return;
+            try
+            {
+                var info = new FileInfo(chemin);
+                if (connues.TryGetValue(chemin, out var connue)
+                    && connue.Taille == info.Length && connue.DateModificationTicks == info.LastWriteTimeUtc.Ticks) return;
+                resultat[chemin] = LireContenu(info);
+            }
+            catch (Exception)
+            {
+                // Relu au moment de l'écriture, qui traite l'erreur si elle persiste.
+            }
+        });
+        return resultat;
+    }
+
+    /// <summary>Contenu déjà lu ; relu seulement si le fichier a changé depuis, ou s'il était illisible.</summary>
+    private static Contenu ContenuDe(FileInfo info, ConcurrentDictionary<string, Contenu> contenus) =>
+        contenus.TryGetValue(info.FullName, out var lu) && lu.Taille == info.Length && lu.DateTicks == info.LastWriteTimeUtc.Ticks
+            ? lu
+            : LireContenu(info);
 
     /// <summary>Vrai si <paramref name="chemin"/> est situé à l'intérieur de <paramref name="dossier"/> (strictement).</summary>
     private static bool EstDans(string chemin, string dossier) =>

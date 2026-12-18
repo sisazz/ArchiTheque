@@ -11,8 +11,12 @@ public sealed record MapAffichee(string Role, string Fichier);
 /// <summary>Un élément de la galerie (une ressource), sa vignette et ses métadonnées modifiables.</summary>
 public sealed partial class ElementViewModel : ObservableObject
 {
-    public ElementViewModel(RessourceResume donnees, int versionRevitInstallee)
+    private Action<ElementViewModel>? _demanderVignette;
+
+    /// <param name="demanderVignette">Appelé une seule fois, quand la vignette doit être affichée.</param>
+    public ElementViewModel(RessourceResume donnees, int versionRevitInstallee, Action<ElementViewModel> demanderVignette)
     {
+        _demanderVignette = demanderVignette;
         Donnees = donnees;
         _favori = donnees.Favori;
         _description = donnees.Description;
@@ -25,9 +29,34 @@ public sealed partial class ElementViewModel : ObservableObject
 
     public RessourceResume Donnees { get; }
 
-    /// <summary>Vignette ; <c>null</c> tant qu'elle n'est pas prête, ou si le fichier n'en a pas.</summary>
-    [ObservableProperty]
     private ImageSource? _vignette;
+
+    /// <summary>
+    /// Vignette ; <c>null</c> tant qu'elle n'est pas prête, ou si le fichier n'en a pas.
+    /// Elle n'est demandée qu'à la première lecture, donc seulement pour les éléments affichés à l'écran.
+    /// </summary>
+    public ImageSource? Vignette
+    {
+        get
+        {
+            if (_demanderVignette is { } demander)
+            {
+                _demanderVignette = null;
+                demander(this);
+            }
+            return _vignette;
+        }
+        set => SetProperty(ref _vignette, value);
+    }
+
+    /// <summary>Après un rechargement : garde la vignette déjà affichée si le fichier n'a pas changé.</summary>
+    public void ReprendreVignette(ElementViewModel ancien)
+    {
+        if (ancien._vignette is null || ancien.Chemin != Chemin
+            || ancien.Donnees.Taille != Donnees.Taille || ancien.Donnees.Empreinte != Donnees.Empreinte) return;
+        _vignette = ancien._vignette;
+        _demanderVignette = null;
+    }
 
     [ObservableProperty]
     private bool _favori;
@@ -39,9 +68,6 @@ public sealed partial class ElementViewModel : ObservableObject
     private string _source;
 
     public ObservableCollection<string> Tags { get; }
-
-    /// <summary>Évite de demander deux fois la même vignette.</summary>
-    public bool VignetteDemandee { get; set; }
 
     /// <summary>Classement lisible, ex. « Revit › Canapés › Cuir, AutoCAD » (calculé par la fenêtre principale).</summary>
     public string ClassementTexte { get; set; } = "";

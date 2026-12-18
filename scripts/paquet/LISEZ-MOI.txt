@@ -1,5 +1,5 @@
-﻿ArchiThèque 1.0
-===============
+﻿ArchiThèque 1.0.1
+=================
 Gestion de ressources d'architecture : familles Revit, blocs AutoCAD, images, logos.
 
 INSTALLER

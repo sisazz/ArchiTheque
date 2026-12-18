@@ -11,6 +11,6 @@ public class InfosApplicationTests
     [Fact]
     public void Le_titre_contient_le_nom_et_la_version()
     {
-        Assert.Equal("ArchiThèque 1.0", InfosApplication.Titre);
+        Assert.Equal("ArchiThèque 1.0.1", InfosApplication.Titre);
     }
 }

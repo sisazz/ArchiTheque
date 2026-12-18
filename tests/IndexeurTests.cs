@@ -50,6 +50,41 @@ public sealed class IndexeurTests : IDisposable
     }
 
     [Fact]
+    public void Un_fichier_illisible_est_signale_sans_arreter_les_autres()
+    {
+        using (new FileStream(Path.Combine(_biblio, @"logo\HAU.png"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var rapport = new Indexeur(_base).Indexer(_biblio);
+            Assert.Equal(7, rapport.Nouveaux);
+            Assert.Contains("HAU.png", Assert.Single(rapport.Erreurs));
+        }
+        Assert.Equal(1, new Indexeur(_base).Indexer(_biblio).Nouveaux); // retrouvé une fois libéré
+    }
+
+    [Fact]
+    public void Un_fichier_modifie_recoit_sa_nouvelle_empreinte()
+    {
+        new Indexeur(_base).Indexer(_biblio);
+        Creer(@"logo\HAU.png", "logo refait");
+        Assert.Equal(1, new Indexeur(_base).Indexer(_biblio).MisAJour);
+        Assert.Equal(Empreinte.Calculer(Path.Combine(_biblio, @"logo\HAU.png")),
+            _base.ListerRessources().Single(r => r.Nom == "HAU").Empreinte);
+    }
+
+    [Fact]
+    public void Deux_indexations_en_meme_temps_ne_se_genent_pas()
+    {
+        Parallel.For(0, 6, _ =>
+        {
+            using var autre = new BaseDeDonnees(_base.Chemin);
+            new Indexeur(autre).Indexer(_biblio);
+        });
+        var ressources = _base.ListerRessources();
+        Assert.Equal(8, ressources.Count);
+        Assert.DoesNotContain(ressources, r => r.Introuvable);
+    }
+
+    [Fact]
     public void Supprimer_une_ressource_la_retire_de_la_base_avec_ses_tags()
     {
         new Indexeur(_base).Indexer(_biblio);

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Threading;
 using ArchiTheque.App.Services;
 using ArchiTheque.Core;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -41,6 +42,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         Parametres = parametres;
         _tailleVignettes = parametres.TailleVignettes;
+        _attenteRecherche = Minuterie(200, Filtrer);
+        _attenteTaille = Minuterie(500, () => parametres.Enregistrer());
+    }
+
+    /// <summary>Attend une courte pause dans la frappe avant de chercher, plutôt que de chercher à chaque lettre.</summary>
+    private readonly DispatcherTimer _attenteRecherche;
+
+    /// <summary>Enregistre la taille des vignettes une fois le curseur arrêté, et non à chaque cran.</summary>
+    private readonly DispatcherTimer _attenteTaille;
+
+    /// <summary>Minuterie qui n'agit qu'une fois, après le délai.</summary>
+    private static DispatcherTimer Minuterie(int millisecondes, Action action)
+    {
+        var minuterie = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(millisecondes) };
+        minuterie.Tick += (_, _) => { minuterie.Stop(); action(); };
+        return minuterie;
+    }
+
+    private static void Relancer(DispatcherTimer minuterie)
+    {
+        minuterie.Stop();
+        minuterie.Start();
     }
 
     public Parametres Parametres { get; }
@@ -53,7 +76,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<NoeudViewModel> Racines { get; } = [];
     public ObservableCollection<FiltreType> Types { get; } = [];
-    public ObservableCollection<ElementViewModel> ElementsAffiches { get; } = [];
+    public ListeAffichee<ElementViewModel> ElementsAffiches { get; } = [];
 
     [ObservableProperty]
     private NoeudViewModel? _noeudSelectionne;
@@ -69,7 +92,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private ElementViewModel? _elementSelectionne;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TailleCase))]
     private double _tailleVignettes;
+
+    /// <summary>Place d'un élément dans la galerie : la vignette, ses marges et deux lignes de nom.</summary>
+    public Size TailleCase => new(TailleVignettes + 20, TailleVignettes + 60);
 
     [ObservableProperty]
     private string _texteCompte = "";
@@ -96,43 +123,72 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private static string? Portee(NoeudViewModel? noeud) => noeud is null ? null : noeud.EstSpecial ? noeud.Cle : noeud.Section.ToString();
 
-    partial void OnTexteRechercheChanged(string value) => Filtrer();
+    partial void OnTexteRechercheChanged(string value) => Relancer(_attenteRecherche);
     partial void OnTypeSelectionneChanged(FiltreType? value) { if (!_miseAJourFiltres) Filtrer(); }
 
     partial void OnTailleVignettesChanged(double value)
     {
         Parametres.TailleVignettes = value;
-        Parametres.Enregistrer();
+        Relancer(_attenteTaille);
     }
 
     // =============================================================================================
     //  Chargement
     // =============================================================================================
 
-    /// <summary>Lit la base (ressources, dossiers, tags), reconstruit l'arbre et met la galerie à jour.</summary>
+    /// <summary>Tout ce que la fenêtre principale affiche, tel que lu dans la base.</summary>
+    private sealed record Contenu(IReadOnlyList<RessourceResume> Ressources, IReadOnlyList<Dossier> Dossiers,
+        IReadOnlyList<string> Tags, IReadOnlySet<string> Masques);
+
+    private static Contenu LireContenu(BaseDeDonnees baseDeDonnees) => new(
+        baseDeDonnees.ListerRessources(), baseDeDonnees.ListerDossiers(),
+        baseDeDonnees.ListerTags(), baseDeDonnees.ListerSousDossiersMasques());
+
+    /// <summary>Lit la base (ressources, dossiers, tags), met à jour l'arbre et la galerie.</summary>
     public void Charger()
     {
-        IReadOnlyList<RessourceResume> ressources;
-        IReadOnlyList<Dossier> dossiers;
-        IReadOnlyList<string> tags;
-        IReadOnlySet<string> masques;
+        Contenu contenu;
         using (var baseDeDonnees = OuvrirBase())
-        {
-            ressources = baseDeDonnees.ListerRessources();
-            dossiers = baseDeDonnees.ListerDossiers();
-            tags = baseDeDonnees.ListerTags();
-            masques = baseDeDonnees.ListerSousDossiersMasques();
-        }
+            contenu = LireContenu(baseDeDonnees);
+        Afficher(contenu);
+    }
 
+    /// <summary>
+    /// Comme <see cref="Charger"/>, mais la lecture se fait en arrière-plan : la fenêtre reste utilisable.
+    /// Si l'utilisateur modifie quelque chose pendant la lecture, on relit, pour ne pas afficher un état dépassé.
+    /// </summary>
+    private async Task ChargerAsync()
+    {
+        Contenu contenu;
+        int avant;
+        do
+        {
+            avant = _ouverturesBase;
+            contenu = await Task.Run(() =>
+            {
+                using var baseDeDonnees = OuvrirBaseEnArrierePlan();
+                return LireContenu(baseDeDonnees);
+            });
+        } while (avant != _ouverturesBase);
+        Afficher(contenu);
+    }
+
+    private void Afficher(Contenu contenu)
+    {
         // Ne sont affichés ni les fichiers introuvables, ni les maps secondaires d'un matériau PBR.
-        _dossiers = dossiers.ToDictionary(d => d.Id);
-        _sousDossiersMasques = masques;
-        _tous = ressources.Where(r => !r.Introuvable && !r.EstMapSecondaire)
-            .Select(r => new ElementViewModel(r, Parametres.VersionRevitInstallee)).ToList();
+        _dossiers = contenu.Dossiers.ToDictionary(d => d.Id);
+        _sousDossiersMasques = contenu.Masques;
+        var anciens = _tous.ToDictionary(e => e.Donnees.Id);
+        _tous = contenu.Ressources.Where(r => !r.Introuvable && !r.EstMapSecondaire)
+            .Select(r => new ElementViewModel(r, Parametres.VersionRevitInstallee, DemanderVignette)).ToList();
         foreach (var element in _tous)
+        {
             element.ClassementTexte = DecrireClassement(element.Donnees);
+            if (anciens.TryGetValue(element.Donnees.Id, out var ancien))
+                element.ReprendreVignette(ancien);
+        }
         BaseVide = _tous.Count == 0;
-        RemplacerTousLesTags(tags);
+        RemplacerTousLesTags(contenu.Tags);
 
         ReconstruireArbre();
     }
@@ -143,25 +199,39 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var deplies = anciens.Where(n => n.EstDeplie).Select(n => n.Cle).ToHashSet();
         var cleSelection = NoeudSelectionne?.Cle ?? CleInitiale;
 
-        Racines.Clear();
-        Racines.Add(new NoeudViewModel(TypeNoeud.Favoris, default, null, Textes.T("Arbre.Favoris"), null));
-        Racines.Add(new NoeudViewModel(TypeNoeud.Recents, default, null, Textes.T("Arbre.Recents"), null));
-        Racines.Add(new NoeudViewModel(TypeNoeud.Nouveautes, default, null, Textes.T("Arbre.Nouveautes"), null));
+        var racines = new List<NoeudViewModel>
+        {
+            new(TypeNoeud.Favoris, default, null, Textes.T("Arbre.Favoris"), null),
+            new(TypeNoeud.Recents, default, null, Textes.T("Arbre.Recents"), null),
+            new(TypeNoeud.Nouveautes, default, null, Textes.T("Arbre.Nouveautes"), null),
+        };
+        var sousDossiers = _dossiers.Values.ToLookup(d => (d.Section, d.ParentId));
         // « À classer » vient juste sous « Nouveautés » (avant l'espace), puis les autres sections.
         foreach (var section in Enum.GetValues<Section>().OrderBy(s => s != Section.AClasser))
         {
             var racine = new NoeudViewModel(TypeNoeud.Section, section, null, section.Libelle(), null);
-            AjouterEnfants(racine);
-            Racines.Add(racine);
+            AjouterEnfants(racine, sousDossiers);
+            racines.Add(racine);
+        }
+        var tous = racines.SelectMany(r => r.AvecDescendants()).ToList();
+
+        // Mêmes dossiers qu'avant (simple rangement, nouveau fichier…) : l'arbre affiché est gardé tel quel,
+        // seuls les nombres changent. C'est beaucoup plus rapide que de le redessiner.
+        if (NoeudSelectionne is { } actuel && anciens.Contains(actuel)
+            && anciens.Select(Identite).SequenceEqual(tous.Select(Identite)))
+        {
+            Recompter(anciens);
+            Filtrer();
+            MettreAJourRetrait();
+            return;
         }
 
-        var tous = Racines.SelectMany(r => r.AvecDescendants()).ToList();
+        Recompter(tous);
         foreach (var noeud in tous)
-        {
             noeud.EstDeplie = deplies.Contains(noeud.Cle);
-            noeud.SousDossiersMasques = _sousDossiersMasques.Contains(noeud.Cle);
-            noeud.Nombre = _tous.Count(e => EstDansNoeud(e, noeud, sousDossiersCompris: true));
-        }
+        Racines.Clear();
+        foreach (var racine in racines)
+            Racines.Add(racine);
 
         var selection = tous.FirstOrDefault(n => n.Cle == cleSelection) ?? tous.First(n => n.EstSection);
         for (var parent = selection.Parent; parent is not null; parent = parent.Parent)
@@ -170,13 +240,40 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         NoeudSelectionne = selection;
     }
 
-    private void AjouterEnfants(NoeudViewModel noeud)
+    private static (string, string, string?) Identite(NoeudViewModel noeud) => (noeud.Cle, noeud.Nom, noeud.Parent?.Cle);
+
+    private static void AjouterEnfants(NoeudViewModel noeud, ILookup<(Section, long?), Dossier> sousDossiers)
     {
-        foreach (var dossier in _dossiers.Values.Where(d => d.Section == noeud.Section && d.ParentId == noeud.DossierId))
+        foreach (var dossier in sousDossiers[(noeud.Section, noeud.DossierId)])
         {
             var enfant = new NoeudViewModel(TypeNoeud.Dossier, noeud.Section, dossier.Id, dossier.Nom, noeud);
-            AjouterEnfants(enfant);
+            AjouterEnfants(enfant, sousDossiers);
             noeud.Enfants.Add(enfant);
+        }
+    }
+
+    /// <summary>
+    /// Met à jour le nombre et le réglage de chaque nœud. Les éléments ne sont parcourus qu'une fois : chacun
+    /// compte pour sa section, son dossier et tous les dossiers qui contiennent celui-ci.
+    /// </summary>
+    private void Recompter(IReadOnlyList<NoeudViewModel> noeuds)
+    {
+        var sections = new Dictionary<Section, int>();
+        var dossiers = new Dictionary<(Section, long), int>();
+        foreach (var element in _tous)
+            foreach (var (section, dossierId) in element.Donnees.Dossiers)
+            {
+                sections[section] = sections.GetValueOrDefault(section) + 1;
+                for (var courant = dossierId; courant is not null && _dossiers.TryGetValue(courant.Value, out var d); courant = d.ParentId)
+                    dossiers[(section, d.Id)] = dossiers.GetValueOrDefault((section, d.Id)) + 1;
+            }
+
+        foreach (var noeud in noeuds)
+        {
+            noeud.SousDossiersMasques = _sousDossiersMasques.Contains(noeud.Cle);
+            noeud.Nombre = noeud.EstSpecial ? _tous.Count(e => EstDansNoeud(e, noeud, true))
+                : noeud.DossierId is { } id ? dossiers.GetValueOrDefault((noeud.Section, id))
+                : sections.GetValueOrDefault(noeud.Section);
         }
     }
 
@@ -255,6 +352,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     private void Filtrer()
     {
+        _attenteRecherche.Stop();
         if (NoeudSelectionne is not { } noeud) return;
 
         var extension = TypeSelectionne?.Extension ?? "";
@@ -278,25 +376,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             resultat = resultat.OrderBy(e => Parametres.RecemmentUtilises.IndexOf(e.Donnees.Id)).ToList();
 
         var selectionPrecedente = ElementSelectionne;
-        ElementsAffiches.Clear();
-        foreach (var element in resultat)
-            ElementsAffiches.Add(element);
+        ElementsAffiches.Remplacer(resultat);
 
         TexteCompte = Textes.T(resultat.Count <= 1 ? "App.Element" : "App.Elements", resultat.Count);
         ElementSelectionne = selectionPrecedente is not null && resultat.Contains(selectionPrecedente) ? selectionPrecedente : null;
-
-        DemanderVignettes(resultat);
     }
 
-    private void DemanderVignettes(IEnumerable<ElementViewModel> elements)
+    /// <summary>Appelé par un élément la première fois que sa vignette doit apparaître à l'écran.</summary>
+    private void DemanderVignette(ElementViewModel element)
     {
         var interfaceUtilisateur = Application.Current.Dispatcher;
-        foreach (var element in elements.Where(e => !e.VignetteDemandee))
-        {
-            element.VignetteDemandee = true;
-            _vignettes.Demander(element.Donnees, image =>
-                interfaceUtilisateur.BeginInvoke(() => element.Vignette = image));
-        }
+        _vignettes.Demander(element.Donnees, image =>
+            interfaceUtilisateur.BeginInvoke(() => element.Vignette = image));
     }
 
     // =============================================================================================
@@ -507,10 +598,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var rapport = await Task.Run(() =>
             {
-                using var baseDeDonnees = OuvrirBase();
+                using var baseDeDonnees = OuvrirBaseEnArrierePlan();
                 return new Indexeur(baseDeDonnees).Indexer(dossier);
             });
-            Charger();
+            await ChargerAsync();
             return rapport;
         }
         finally
@@ -535,7 +626,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 bool changement = false;
                 int ajoutes = 0;
                 var manquants = new List<string>();
-                using var baseDeDonnees = OuvrirBase();
+                using var baseDeDonnees = OuvrirBaseEnArrierePlan();
                 foreach (var dossier in baseDeDonnees.ListerDossiersSuivis())
                 {
                     if (!Directory.Exists(dossier))
@@ -550,7 +641,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 return (changement, ajoutes, manquants);
             });
 
-            if (aChange) Charger();
+            if (aChange) await ChargerAsync();
             TexteEtat = absents.Count > 0 ? Textes.T("Etat.DossierAbsent", absents[0])
                 : nouveaux > 0 ? Textes.T("Etat.Nouveautes", nouveaux)
                 : Textes.T("Etat.AJour");
@@ -924,7 +1015,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 .ThenBy(e => e.Chemin.Length)
                 .ToList())
             .ToList();
-        DemanderVignettes(groupes.SelectMany(g => g));
         return groupes;
     }
 
@@ -974,7 +1064,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return erreur;
     }
 
-    private static BaseDeDonnees OuvrirBase() => new(BaseDeDonnees.CheminParDefaut);
+    /// <summary>Nombre d'ouvertures de la base par l'interface : sert à savoir si elle a pu être modifiée entre-temps.</summary>
+    private int _ouverturesBase;
 
-    public void Dispose() => _vignettes.Dispose();
+    private BaseDeDonnees OuvrirBase()
+    {
+        _ouverturesBase++;
+        return new BaseDeDonnees(BaseDeDonnees.CheminParDefaut);
+    }
+
+    private static BaseDeDonnees OuvrirBaseEnArrierePlan() => new(BaseDeDonnees.CheminParDefaut);
+
+    public void Dispose()
+    {
+        _attenteRecherche.Stop();
+        if (_attenteTaille.IsEnabled)
+        {
+            _attenteTaille.Stop();
+            Parametres.Enregistrer();
+        }
+        _vignettes.Dispose();
+    }
 }
